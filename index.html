@@ -64,6 +64,15 @@
   .meta{font-size:13px;color:var(--muted);margin-top:2px}
   a.tel{color:var(--brand-dark);font-weight:600;text-decoration:none}
   .row2{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+  .sec{font-weight:700;font-size:13px;margin:16px 2px 8px;color:#374151;display:flex;gap:8px;align-items:center}
+  .sec small{font-weight:400;color:var(--muted)}
+  .qd{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  .qd button{background:#eef2ff;color:#1e3a8a;border:1px solid #c7d2fe;border-radius:999px;padding:6px 12px;font-size:13px}
+  .chip.src{background:#f8fafc;color:#475569}
+  .ibbtn{background:#15803d;color:#fff;border:0;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600}
+  .ibbtn.zero{background:#2a2f37;color:#9ca3af}
+  .ibbtn.galti{background:#b91c1c;color:#fff}
+  .dinl{display:block;font-size:12px;color:#1d4ed8;margin-top:2px;min-height:14px}
   .chip{display:inline-block;font-size:12px;padding:3px 9px;border-radius:999px;background:#f1f3f5;color:#374151;white-space:nowrap}
   .chip.hot{background:#fee2e2;color:#991b1b}
   .chip.big{background:#fef3c7;color:#92400e;font-weight:600}
@@ -277,6 +286,8 @@
     <div class="hd">
       <h1><span id="h1t">Sunn Square CRM</span> <span class="sub" id="who"></span></h1>
       <button class="btn" id="b_new">+ नई lead</button>
+      <button class="ibbtn zero" id="b_inbox" hidden title="QR / website से आई पूछताछ">📥 0</button>
+      <button class="verbtn" id="b_tazaa" title="सूची ताज़ा कीजिए">↻ ताज़ा</button>
       <button class="verbtn" id="ver" title="दबाइए — ताज़ा नक़ल उतरेगी"></button>
       <button class="linkbtn" id="b_out">बाहर</button>
     </div>
@@ -309,7 +320,7 @@
         <select id="f_assign" hidden></select>
         <label class="chk"><input type="checkbox" id="f_naya"> 🆕 आज आईं</label>
         <label class="chk" id="w_dohri" hidden><input type="checkbox" id="f_dohri"> 🔁 दोहरी leads</label>
-        <label class="chk"><input type="checkbox" id="f_today"> सिर्फ़ आज वाली</label>
+        <label class="chk"><input type="checkbox" id="f_today"> ☀️ आज की calls + बकाया</label>
         <label class="chk"><input type="checkbox" id="f_nodate"> 📅 बिना अगली तारीख़</label>
         <label class="chk" id="w_stale"><input type="checkbox" id="f_stale"> 🕐 सिर्फ़ भूली हुई</label>
         <label class="chk" id="w_shownc"><input type="checkbox" id="f_show_nc"> अपने / test वाले भी दिखाइए</label>
@@ -648,7 +659,12 @@
     <label class="chk nc" id="w_cnc"><input type="checkbox" id="c_nc"> यह ग्राहक ही नहीं — अपना आदमी / test / गलत entry</label>
     <label>1. Call का नतीजा *</label><select id="c_outcome"></select>
     <label>2. दिलचस्पी</label><select id="c_interest"></select>
-    <label>3. अगली call कब</label><input id="c_next" type="date">
+    <label>3. अगली call कब *</label><input id="c_next" type="date">
+    <div class="qd" id="c_qd">
+      <button type="button" data-d="1">कल</button><button type="button" data-d="3">3 दिन बाद</button>
+      <button type="button" data-d="7">1 हफ़्ता</button><button type="button" data-d="15">15 दिन</button>
+      <button type="button" data-d="30">1 महीना</button>
+    </div>
     <label>Note (ज़रूरी नहीं)</label><textarea id="c_notes" rows="2" placeholder="क्या बात हुई…"></textarea>
     <label>किसने call की</label><input id="c_staff" placeholder="अपना नाम">
     <div id="c_msg"></div>
@@ -701,7 +717,7 @@
 /* ===== नक़ल का नंबर =====
    हर बार कुछ बदले तो यह भी बदलता है। ऊपर पट्टी पर दिखता है,
    ताकि एक नज़र में पता चले कि फ़ोन में नई नक़ल चल रही है या पुरानी।   */
-const VER = "2026-11-04.2";
+const VER = "2026-12-04.2";
 
 const DEF_URL = "https://ddjwszlijepejulcjmsx.supabase.co";
 const DEF_KEY = "sb_publishable_yqLA_8lAwOltbnq0rI_nyA_dhY7N2Qz";
@@ -786,6 +802,37 @@ function isStale(l, td){                     // यह lead भूली जा 
   return d !== null && d >= STALE_DAYS;
 }
 const S = Object.fromEntries(STAGES);
+const SRC = Object.fromEntries(SOURCES);
+
+/* सूची का क्रम और हिस्से — सबसे ज़रूरी सबसे ऊपर.
+   0 आज आई · 1 आज की call · 2 बकाया · 3 बिना तारीख़ · 4 आगे की · 5 निपटी हुई */
+const BAND_RANK = {"₹25,000+":5,"₹12,000–25,000":4,"₹6,000–12,000":3,"₹3,000–6,000":2,"₹1,000–3,000":1};
+const SAMOOH = [
+  ["🆕 आज आईं", "सबसे पहले — 5 मिनट में call सबसे असरदार"],
+  ["☀️ आज की calls", ""],
+  ["🔴 बकाया — तारीख़ निकल गई", "गरम और बड़े बिल वाली पहले, फिर सबसे पुरानी"],
+  ["📅 बिना अगली तारीख़", "इन पर तारीख़ डालिए"],
+  ["🗓️ आगे की तारीख़ वाली", ""],
+  ["✔️ निपटी हुई — चालू / lost / ग्राहक नहीं", ""]
+];
+function samooh(l, td){
+  if(l.not_a_customer || SETTLED.includes(l.stage)) return 5;
+  if(aajAayi(l, td)) return 0;
+  if(l.next_action_on === td) return 1;
+  if(l.next_action_on && l.next_action_on < td) return 2;
+  if(!l.next_action_on) return 3;
+  return 4;
+}
+function kramSe(a, b, td){
+  const ga = samooh(a, td), gb = samooh(b, td);
+  if(ga !== gb) return ga - gb;
+  const ha = a.interest === "hot" ? 1 : 0, hb = b.interest === "hot" ? 1 : 0;
+  if(ha !== hb) return hb - ha;
+  const ba = BAND_RANK[a.bill_band||a.bill_bracket] || 0, bb = BAND_RANK[b.bill_band||b.bill_bracket] || 0;
+  if(ba !== bb) return bb - ba;
+  if(ga === 2 || ga === 4) return String(a.next_action_on).localeCompare(String(b.next_action_on));
+  return String(b.created_at||"").localeCompare(String(a.created_at||""));
+}
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -858,6 +905,24 @@ let PICKED = new Set();                       // चुनी हुई leads
 let SHOWN  = [];                              // अभी सूची में जो दिख रही हैं
 const isMalik = () => ME.role === "malik";
 const today  = () => new Date().toLocaleDateString("en-CA");  // YYYY-MM-DD, local
+/* तारीख़ दिखाने का एक ही ढंग — 04/12/2026 (दिन/महीना/साल).
+   database में YYYY-MM-DD ही रहता है, सिर्फ़ आँख के लिए बदलता है */
+const VAAR = ["रवि","सोम","मंगल","बुध","गुरु","शुक्र","शनि"];
+const din = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||""));
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(s||""); };
+const dinVaar = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||"")); if(!m) return "";
+  const d = new Date(+m[1], +m[2]-1, +m[3]); return `${VAAR[d.getDay()]}, ${din(s)}`; };
+/* तारीख़ वाले डिब्बे के नीचे साफ़ लिखा दिखे — browser चाहे जिस ढंग से दिखाए */
+function dinLikho(id){
+  const el = document.getElementById(id); if(!el) return;
+  let t = el.nextElementSibling;
+  if(!t || !t.classList.contains("dinl")){
+    t = document.createElement("small"); t.className = "dinl"; el.after(t);
+  }
+  t.textContent = el.value ? "📅 " + dinVaar(el.value) : "";
+}
+const DIN_IDS = ["a_date","p_f_next","p_f_applied","p_f_comm","p_f_amc","v_date","c_next"];
+function dinSet(id, v){ const el = document.getElementById(id); if(el){ el.value = v; dinLikho(id); } }
 
 async function api(path, opts = {}){
   const r = await fetch(URL_.replace(/\/+$/,"") + path, { ...opts,
@@ -987,7 +1052,7 @@ async function whoAmI(){
   if(isMalik()){
     fill("f_assign", [["__none__","किसी को नहीं सौंपी"], ...STAFF.map(s=>[s.user_id,s.name])], "किसको सौंपा — सब");
     fill("a_who", STAFF.map(s=>[s.user_id,s.name]), STAFF.length?null:"— कोई staff नहीं जुड़ा —");
-    $("a_date").value = today();
+    dinSet("a_date", today());
   }
   if(ME.role === "none")
     say("msg","आपका नाम crm_users में नहीं जुड़ा है — इसीलिए कुछ नहीं दिख रहा। staff-login वाली SQL चलाइए।");
@@ -1028,6 +1093,7 @@ async function loadLeads(){
   // 2. अब ताज़ा सूची मँगाइए
   try{
     LEADS = await apiRetry(`/rest/v1/leads?select=${LIST_COLS}&order=created_at.desc&limit=1000`);
+    AAKHRI_LOAD = Date.now();
     cacheSave();
     const n = LEADS.filter(l=>l.portal_app_no && !isDone(l)).length;
     $("t_stuck").textContent = `🔴 अटकी applications (${n})`;
@@ -1137,7 +1203,7 @@ function render(){
     if(onlyNaya && !aajAayi(l, td)) return false;
     if(onlyDohri && !dohriIds.has(l.id)) return false;
     if(onlyStale && !isStale(l, td)) return false;
-    if(onlyToday && !(l.next_action_on && l.next_action_on <= td)) return false;
+    if(onlyToday && (SETTLED.includes(l.stage) || !(l.next_action_on && l.next_action_on <= td))) return false;
     if(itr && (l.interest || "") !== itr) return false;
     if(noDate && l.next_action_on) return false;
     if(asg === "__none__" && l.assigned_uid) return false;
@@ -1150,6 +1216,7 @@ function render(){
   });
   /* दोहरी देखनी हों तो एक ही नंबर वाली आस-पास रखिए — वरना मिलाना मुश्किल है */
   if(onlyDohri) rows.sort((a,b) => tel10(a.phone).localeCompare(tel10(b.phone)));
+  else rows.sort((a,b) => kramSe(a, b, td));
   SHOWN = rows.filter(l=>!l.__ruka).map(l=>l.id);   // रुकी हुई leads सौंपी नहीं जा सकतीं
   const hid = LEADS.filter(l=>l.not_a_customer).length;
   $("count").textContent = `${rows.length} दिख रही हैं · कुल ${LEADS.length}`
@@ -1162,7 +1229,18 @@ function render(){
     PICKED.clear(); selBar(); return;
   }
   const nameOf = u => (STAFF.find(s=>s.user_id===u)||{}).name || "staff";
+  let pichhla = -1;
+  const ginti = {}; if(!onlyDohri) rows.forEach(l => { const g = samooh(l, td); ginti[g] = (ginti[g]||0) + 1; });
   $("list").innerHTML = rows.map(l=>{
+    let sir = "";
+    if(!onlyDohri){
+      const g = samooh(l, td);
+      if(g !== pichhla){ pichhla = g;
+        sir = `<div class="sec">${SAMOOH[g][0]} (${ginti[g]})${SAMOOH[g][1] ? ` <small>· ${SAMOOH[g][1]}</small>` : ""}</div>`; }
+    }
+    return sir + cardHtml(l);
+  }).join("");
+  function cardHtml(l){
     const band=l.bill_band||l.bill_bracket||"", big=/25,000|12,000/.test(band);
     const place=[l.village,l.district].filter(Boolean).join(", ");
     const slept = isStale(l, td) ? sleptDays(l) : null;
@@ -1178,7 +1256,8 @@ function render(){
       ${isMalik()?`<input type="checkbox" class="pick" data-id="${l.id}" ${PICKED.has(l.id)?"checked":""}
         title="चुनिए — फिर staff को सौंपिए">`:""}</div>
       <div class="row2">
-        ${aajAayi(l, td)?`<span class="chip naya">🆕 ${esc(kitniDer(l.created_at)||"आज")}</span>`:""}
+        ${aajAayi(l, td)?`<span class="chip naya">🆕 ${esc(kitniDer(l.created_at)||"आज")}</span>`
+          :(l.created_at?`<span class="chip src">${esc(SRC[l.source]||"")}${SRC[l.source]?" · ":""}${esc(kitniDer(l.created_at))}</span>`:"")}
         ${dohriKitne.has(l.id)?`<span class="chip dup">🔁 यह नंबर ${dohriKitne.get(l.id)} बार</span>`:""}
         ${slept!==null?`<span class="chip slept ${slept>30?"bad":""}">🕐 ${slept} दिन से नहीं हिली</span>`:""}
         ${l.assigned_uid&&isMalik()?`<span class="chip mine">👤 ${esc(nameOf(l.assigned_uid))}</span>`:""}
@@ -1189,13 +1268,19 @@ function render(){
             ? `<span class="chip fin">✅ ${esc(PSTATUS[l.portal_status]||l.portal_status)}</span>`
             : `<span class="chip days">${daysStuck(l)} दिन अटका</span>`) : ""}
         ${l.kw_required?`<span class="chip">${esc(l.kw_required)} kW</span>`:""}
-        ${l.next_action_on?`<span class="chip">अगला: ${esc(l.next_action_on)}</span>`:""}
+        ${l.next_action_on?`<span class="chip">अगला: ${esc(din(l.next_action_on))}</span>`:""}
         <button class="btn-ghost btn callb" data-id="${l.id}" style="padding:7px 12px;font-size:13px">📝 update कीजिए</button>
         <select data-id="${l.id}" class="stg">
           ${STAGES.map(([v,t])=>`<option value="${v}" ${l.stage===v?"selected":""}>${esc(t)}</option>`).join("")}
         </select></div></div>`;
-  }).join("");
-  document.querySelectorAll("select.stg").forEach(s=>s.onchange=()=>changeStage(s.dataset.id,s.value));
+  }
+  /* K14 — फ़ोन पर उँगली फिसलकर stage न बदल जाए: पहले पूछ लीजिए */
+  document.querySelectorAll("select.stg").forEach(s=>s.onchange=()=>{
+    const l = LEADS.find(x => x.id === s.dataset.id);
+    const purana = l ? (S[l.stage] || l.stage || "") : "";
+    if(s.value !== "lost" && !confirm(`Stage बदलें?\n\n${purana}  →  ${S[s.value] || s.value}`)){ redraw(); return; }
+    changeStage(s.dataset.id, s.value);
+  });
   document.querySelectorAll("input.pick").forEach(c=>c.onchange=()=>{
     c.checked ? PICKED.add(c.dataset.id) : PICKED.delete(c.dataset.id);
     c.closest(".lead").classList.toggle("picked", c.checked);
@@ -1234,11 +1319,18 @@ function planLikho(){
   const parts = baantiye([...PICKED]);
   $("a_plan").hidden = false;
   $("a_plan").textContent = parts.length === 1
-    ? `सब ${n} एक ही दिन — ${parts[0].date}`
-    : `${n} leads ${parts.length} दिन में बँटेंगी — ${parts[0].date} से ${parts[parts.length-1].date} तक`;
+    ? `सब ${n} एक ही दिन — ${din(parts[0].date)}`
+    : `${n} leads ${parts.length} दिन में बँटेंगी — ${din(parts[0].date)} से ${din(parts[parts.length-1].date)} तक`;
 }
 $("a_rate").addEventListener("input", planLikho);
 $("a_date").addEventListener("input", planLikho);
+/* तारीख़ बदलते ही नीचे 📅 शुक्र, 04/12/2026 जैसा साफ़ लिखा आ जाए */
+document.querySelectorAll("#c_qd button").forEach(b => b.onclick = () => {
+  const d = new Date(); d.setDate(d.getDate() + (+b.dataset.d));
+  dinSet("c_next", d.toLocaleDateString("en-CA"));
+});
+DIN_IDS.forEach(id => { const el = $(id); if(!el) return;
+  ["input","change"].forEach(ev => el.addEventListener(ev, () => dinLikho(id))); dinLikho(id); });
 $("a_all").onclick = () => {
   if(PICKED.size >= SHOWN.length && PICKED.size) PICKED.clear();
   else SHOWN.forEach(id => PICKED.add(id));
@@ -1281,7 +1373,7 @@ $("a_go").onclick = async () => {
   $("a_go").disabled = true; $("a_go").textContent = "सौंप रहे हैं…";
   try{
     for(const p of parts){
-      $("a_go").textContent = `सौंप रहे हैं… ${p.date}`;
+      $("a_go").textContent = `सौंप रहे हैं… ${din(p.date)}`;
       await apiRetry(`/rest/v1/leads?id=in.(${p.ids.join(",")})`,{method:"PATCH",
         headers:{Prefer:"return=minimal"},
         body: JSON.stringify({assigned_uid: who, next_action_on: p.date})});
@@ -1292,7 +1384,7 @@ $("a_go").onclick = async () => {
     PICKED.clear(); render();
     say("msg", parts.length === 1
       ? `${ids.length} leads ${nm} को सौंप दीं — ${dt}`
-      : `${ids.length} leads ${nm} को सौंप दीं — ${parts.length} दिन में बँटीं (${parts[0].date} से)`,
+      : `${ids.length} leads ${nm} को सौंप दीं — ${parts.length} दिन में बँटीं (${din(parts[0].date)} से)`,
       "ok");
   }catch(e){ say("msg","सौंपी नहीं गईं — "+e.message); }
   finally{ $("a_go").disabled=false; $("a_go").textContent="सौंप दीजिए"; }
@@ -1338,7 +1430,7 @@ function renderStuck(){
         ${l.system_kw?`<span class="chip">${esc(l.system_kw)} kW</span>`:""}
         ${l.subsidy_eligible?`<span class="chip money">subsidy ${rs(l.subsidy_eligible)}</span>`:""}
         ${l.bill_lost?`<span class="chip hot">नुक़सान ${rs(l.bill_lost)}</span>`:""}
-        ${l.applied_on?`<span class="chip">apply: ${esc(l.applied_on)}</span>`:""}
+        ${l.applied_on?`<span class="chip">apply: ${esc(din(l.applied_on))}</span>`:""}
         <button class="btn-ghost btn callb" data-id="${l.id}" style="padding:7px 12px;font-size:13px">📝 update कीजिए</button>
       </div></div>`).join("");
   wireCallButtons(); wireNames();
@@ -1386,9 +1478,9 @@ function renderLive(){
   $("list3").innerHTML = rows.map(l=>{
     const d = daysTo(l.amc_due_on);
     const amc = l.amc_due_on
-      ? (d <= 0  ? `<span class="chip hot">⏰ AMC का समय आ गया — ${esc(l.amc_due_on)}</span>`
+      ? (d <= 0  ? `<span class="chip hot">⏰ AMC का समय आ गया — ${esc(din(l.amc_due_on))}</span>`
         : d <= 30 ? `<span class="chip big">AMC ${d} दिन में</span>`
-                  : `<span class="chip">AMC: ${esc(l.amc_due_on)}</span>`)
+                  : `<span class="chip">AMC: ${esc(din(l.amc_due_on))}</span>`)
       : `<span class="chip">AMC तारीख़ नहीं डली</span>`;
     const place = [l.village,l.district].filter(Boolean).join(", ");
     return `<div class="lead ${d!==null&&d<=0?"urgent":""}"><div class="top"><div>
@@ -1398,7 +1490,7 @@ function renderLive(){
       <span class="chip fin">${esc(l.installed_kw||l.system_kw||"?")} kW</span></div>
       <div class="row2">
         <span class="chip">${esc(PT[l.project_type]||"तरह नहीं डली")}</span>
-        <span class="chip">चालू: ${esc(l.commissioned_on)}</span>
+        <span class="chip">चालू: ${esc(din(l.commissioned_on))}</span>
         ${amc}
         ${l.system_note?`<span class="chip">${esc(l.system_note).slice(0,40)}</span>`:""}
         <button class="btn-ghost btn callb" data-id="${l.id}" style="padding:7px 12px;font-size:13px">📝 update कीजिए</button>
@@ -1531,7 +1623,7 @@ function renderWork(){
     hot:s.hot+r.hot, visits:s.visits+r.visits, made:s.made+r.made }),
     {calls:0,done:0,hot:0,visits:0,made:0});
   const kabSe = +sel === 0 ? "आज" : +sel === 1 ? "कल"
-              : `${sel} दिन में (${from.toLocaleDateString("en-IN")} से)`;
+              : `${sel} दिन में (${din(from.toLocaleDateString("en-CA"))} से)`;
 
   /* एक पंक्ति का सार — पाँच सेकंड में पूरी तस्वीर */
   WLINE = { kabSe, log: all.filter(r => r.calls || r.visits || r.made), T };
@@ -1616,6 +1708,7 @@ $("lb_save").onclick = () => {
    यहाँ से एक दबाव में वह असली lead बन जाती है।
    ============================================================ */
 let INBOX = [];
+let INBOX_GALTI = "";
 
 async function loadInbox(){
   if(!isMalik()){ INBOX = []; inboxBar(); return; }
@@ -1623,12 +1716,21 @@ async function loadInbox(){
     INBOX = await apiRetry("/rest/v1/lead_inbox?status=eq.nayi"
       + "&select=id,created_at,name,phone,village,district,monthly_bill,note,source,campaign"
       + "&order=created_at.desc&limit=200") || [];
-  }catch(e){ /* डिब्बा न हो या network न हो — CRM रुकना नहीं चाहिए */ }
+    INBOX_GALTI = "";
+  }catch(e){ /* CRM रुके नहीं — पर चुप भी न रहे: बटन लाल हो जाएगा */
+    INBOX_GALTI = navigator.onLine ? (e.message || "पढ़ा नहीं जा सका") : "network नहीं";
+  }
   inboxBar();
 }
 
 function inboxBar(){
   const n = INBOX.length;
+  const b = $("b_inbox");
+  b.hidden = !isMalik();
+  b.className = "ibbtn" + (INBOX_GALTI ? " galti" : (n ? "" : " zero"));
+  b.textContent = INBOX_GALTI ? "📥 ⚠️" : `📥 ${n}`;
+  b.title = INBOX_GALTI ? "पूछताछ का डिब्बा पढ़ा नहीं जा सका — " + INBOX_GALTI
+                        : "QR / website से आई पूछताछ";
   $("inboxbar").hidden = !(isMalik() && n);
   if(!n) return;
   const p = INBOX[0];
@@ -1640,8 +1742,10 @@ function inboxBar(){
 function openInbox(){
   $("ib_count").textContent = INBOX.length ? `— ${INBOX.length}` : "";
   say("ib_msg","");
-  $("ib_list").innerHTML = !INBOX.length
-    ? `<div class="empty">अभी कोई नई पूछताछ नहीं है।</div>`
+  $("ib_list").innerHTML = INBOX_GALTI
+    ? `<div class="empty">⚠️ डिब्बा पढ़ा नहीं जा सका — ${esc(INBOX_GALTI)}<br>ऊपर ↻ दबाकर दोबारा देखिए।</div>`
+    : !INBOX.length
+    ? `<div class="empty">अभी कोई नई पूछताछ नहीं है। ✅<br><small>QR या website से कोई form भरेगा तो यहाँ आएगा, और Telegram पर भी ख़बर आएगी।</small></div>`
     : INBOX.map(r => {
         const pehle = pehleSeKaun(r.phone);
         const jagah = [r.village, r.district].filter(Boolean).join(", ");
@@ -1733,8 +1837,33 @@ async function inboxKooda(id){
 }
 
 $("inboxbar").onclick = openInbox;
+$("b_inbox").onclick = async () => { await loadInbox(); openInbox(); };
 $("ib_close").onclick = () => { $("inbox").hidden = true; };
 $("ib_refresh").onclick = async () => { await loadInbox(); openInbox(); };
+
+/* K23 — सूची अपने-आप ताज़ा: हर 5 मिनट, और पन्ना सामने आते ही.
+   कोई खिड़की खुली हो या leads चुनी हों तो बीच में नहीं छेड़ते */
+let AAKHRI_LOAD = Date.now();
+const koiKhidkiKhuli = () => ["callbox","form","visitbox","inbox","panna","lostbox"]
+  .some(id => $(id) && !$(id).hidden);
+async function chupchapTaza(zid){
+  if(!zid && (document.hidden || !navigator.onLine || koiKhidkiKhuli() || PICKED.size)) return;
+  try{
+    const rows = await apiRetry(`/rest/v1/leads?select=${LIST_COLS}&order=created_at.desc&limit=1000`);
+    if(!Array.isArray(rows)) return;
+    const ruke = LEADS.filter(l => l.__ruka);
+    LEADS = ruke.concat(rows); AAKHRI_LOAD = Date.now(); cacheSave();
+    $("t_stuck").textContent = `🔴 अटकी applications (${LEADS.filter(l=>l.portal_app_no && !isDone(l)).length})`;
+    redraw();
+    if(zid) toast("सूची ताज़ा हो गई","ok");
+  }catch(e){ if(zid) say("msg","ताज़ा नहीं हो सकी — "+e.message); }
+  loadInbox();
+}
+setInterval(() => chupchapTaza(false), 300000);
+document.addEventListener("visibilitychange", () => {
+  if(!document.hidden && Date.now() - AAKHRI_LOAD > 120000) chupchapTaza(false);
+});
+$("b_tazaa").onclick = () => { if(koiKhidkiKhuli()) return; toast("ताज़ा हो रही है…","wait"); chupchapTaza(true); };
 
 /* हर 2 मिनट में चुपचाप देख लीजिए — ad की lead मिनटों में call माँगती है।
    पन्ना सामने न हो तो कुछ नहीं माँगा जाता, ताकि data बेकार न जाए। */
@@ -1849,26 +1978,26 @@ function openPanna(id){
          ${esc(PSTATUS[l.portal_status]||l.portal_status||"")} ·
          <b>${daysStuck(l)} दिन</b><br>
          ${l.system_kw?`${esc(l.system_kw)} kW · `:""}
-         ${l.applied_on?`apply: ${esc(l.applied_on)} · `:""}
+         ${l.applied_on?`apply: ${esc(din(l.applied_on))} · `:""}
          ${l.subsidy_eligible?`रुकी subsidy ${rs(l.subsidy_eligible)}`:""}
          ${l.bill_lost?` · ग्राहक का नुक़सान ${rs(l.bill_lost)}`:""}`;
   } else $("p_portal").hidden = true;
 
   // चालू सिस्टम
   $("p_f_ptype").value = l.project_type || "";
-  $("p_f_comm").value  = l.commissioned_on || "";
+  dinSet("p_f_comm", l.commissioned_on || "");
   $("p_f_ikw").value   = l.installed_kw ?? "";
-  $("p_f_amc").value   = l.amc_due_on || "";
+  dinSet("p_f_amc", l.amc_due_on || "");
   $("p_f_snote").value = l.system_note || "";
   $("p_live_btn").hidden = isLive(l);
   if(isLive(l)){
     const d = daysTo(l.amc_due_on);
     $("p_live").hidden = false;
     $("p_live").innerHTML =
-      `<b>⚡ सिस्टम चालू है — ${esc(l.commissioned_on)} से</b><br>
+      `<b>⚡ सिस्टम चालू है — ${esc(din(l.commissioned_on))} से</b><br>
        ${esc(PT[l.project_type]||"तरह नहीं डली")}
        ${l.installed_kw||l.system_kw?` · ${esc(l.installed_kw||l.system_kw)} kW`:""}
-       ${l.amc_due_on ? ` · अगली AMC ${esc(l.amc_due_on)}${d<=0?" — समय आ गया":d<=30?` (${d} दिन में)`:""}`
+       ${l.amc_due_on ? ` · अगली AMC ${esc(din(l.amc_due_on))}${d<=0?" — समय आ गया":d<=30?` (${d} दिन में)`:""}`
                       : " · AMC तारीख़ नहीं डली"}`;
   } else $("p_live").hidden = true;
 
@@ -1884,7 +2013,7 @@ function openPanna(id){
   $("p_pedit").hidden = !isMalik();
   if(isMalik()){
     $("p_f_app").value     = l.portal_app_no || "";
-    $("p_f_applied").value = l.applied_on || "";
+    dinSet("p_f_applied", l.applied_on || "");
     $("p_f_skw").value     = l.system_kw ?? "";
     $("p_f_pstatus").value = l.portal_status || "";
     $("p_f_sub").value     = l.subsidy_eligible ?? "";
@@ -1904,7 +2033,7 @@ function openPanna(id){
   $("p_f_interest").value = l.interest || "";
   $("p_f_source").value   = l.source || "";
   $("p_f_campaign").value = l.campaign || "";
-  $("p_f_next").value     = l.next_action_on || "";
+  dinSet("p_f_next", l.next_action_on || "");
   $("p_f_stage").value    = l.stage || "new";
   $("p_f_notes").value    = l.notes || "";
   $("p_f_name").readOnly = staffMode; $("p_f_phone").readOnly = staffMode;
@@ -2372,9 +2501,10 @@ function openVisit(v){
   VISIT = v || null; VISIT_LEAD = PANNA;
   $("v_title").textContent = (v ? "Site visit बदलिए — " : "नया site visit — ") + (PANNA.name||"");
   for(const [col, el] of Object.entries(VMAP)) $(el).value = v && v[col] != null ? v[col] : "";
+  dinLikho("v_date");
   for(const [col, el] of Object.entries(VBOOL)) $(el).value = v ? b3(v[col]) : "";
   if(!v){
-    $("v_date").value = today();
+    dinSet("v_date", today());
     $("v_by").value   = ME.name || load("ss_staff") || "";
     $("v_addr").value = PANNA.full_address || "";
     $("v_ekw").value  = PANNA.kw_required ?? "";
@@ -2475,7 +2605,7 @@ function openCall(id){
   $("c_title").textContent = `Update — ${CALL_LEAD.name || ""}`;
   $("c_outcome").value = "connected";
   $("c_interest").value = CALL_LEAD.interest || "";
-  $("c_next").value = ""; $("c_notes").value = "";
+  dinSet("c_next", ""); $("c_notes").value = "";
   $("c_staff").value = ME.name || load("ss_staff") || "";
   $("c_staff").readOnly = !!ME.name;
   $("c_nc").checked = isMalik() && !!CALL_LEAD.not_a_customer; ncToggle();
@@ -2493,6 +2623,11 @@ $("c_save").onclick = async () => {
   if($("c_nc").checked) return markNotCustomer();
   const outcome = $("c_outcome").value;
   if(!outcome) return say("c_msg","Call का नतीजा चुनिए");
+  /* K24 — अगली तारीख़ के बिना lead भूल में चली जाती है. ग़लत नंबर पर छूट */
+  if(outcome !== "wrong_number"){
+    if(!$("c_next").value) return say("c_msg","अगली call की तारीख़ ज़रूरी है — नीचे के बटन (कल / 3 दिन…) से चुन लीजिए");
+    if($("c_next").value < today()) return say("c_msg","अगली call की तारीख़ आज या आगे की होनी चाहिए");
+  }
   const staff = $("c_staff").value.trim();
   const body = { lead_id: CALL_LEAD.id, called_at: new Date().toISOString(),
     direction: "outbound", outcome };
