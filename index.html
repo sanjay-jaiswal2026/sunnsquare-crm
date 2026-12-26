@@ -431,6 +431,7 @@
         </select>
         <button class="btn-ghost btn" id="w_refresh" style="flex:1;min-width:130px">↻ Refresh</button>
         <button class="btn-ghost btn" id="w_wa" style="flex:1;min-width:150px">📋 WhatsApp पर भेजिए</button>
+        <button class="btn" id="w_excel" style="flex:1;min-width:150px" hidden>⬇️ Excel download</button>
       </div>
       <div class="wsum" id="w_line" hidden></div>
       <div class="wsum" id="w_lost" hidden></div>
@@ -682,6 +683,30 @@
   </div>
 </div>
 
+<!-- Excel में download — सिर्फ़ मालिक -->
+<div id="excel" class="ovl" hidden>
+  <div class="card">
+    <h2>⬇️ Excel download</h2>
+    <p class="hint">कितने दिन का चाहिए — बटन दबाइए, या नीचे तारीख़ चुनिए। आज का दिन भी गिना जाता है।</p>
+    <div class="qd" id="e_qd">
+      <button type="button" data-d="1">आज</button><button type="button" data-d="kal">कल</button>
+      <button type="button" data-d="7">7 दिन</button><button type="button" data-d="10">10 दिन</button>
+      <button type="button" data-d="15">15 दिन</button><button type="button" data-d="30">30 दिन</button>
+    </div>
+    <div class="grid2">
+      <div><label>इस तारीख़ से</label><input id="e_from" type="date"></div>
+      <div><label>इस तारीख़ तक</label><input id="e_to" type="date"></div>
+    </div>
+    <p class="hint" style="margin:12px 0 0">एक ही फ़ाइल में तीन पन्ने: <b>नई Leads</b> · <b>Calls</b> (किसने क्या बात की) · <b>दिन का हिसाब</b></p>
+    <div id="e_msg"></div>
+    <button class="btn" id="e_share" style="width:100%;margin-top:10px" hidden>📤 फ़ाइल Save कीजिए / भेजिए</button>
+    <div class="modal-actions">
+      <button class="btn-ghost btn" id="e_close">बंद कीजिए</button>
+      <button class="btn" id="e_go">⬇️ Download</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast" class="toast"></div>
 
 <div id="callbox" class="ovl" hidden>
@@ -749,7 +774,7 @@
 /* ===== नक़ल का नंबर =====
    हर बार कुछ बदले तो यह भी बदलता है। ऊपर पट्टी पर दिखता है,
    ताकि एक नज़र में पता चले कि फ़ोन में नई नक़ल चल रही है या पुरानी।   */
-const VER = "2026-12-26.1";
+const VER = "2026-12-26.2";
 
 const DEF_URL = "https://ddjwszlijepejulcjmsx.supabase.co";
 const DEF_KEY = "sb_publishable_yqLA_8lAwOltbnq0rI_nyA_dhY7N2Qz";
@@ -953,7 +978,7 @@ function dinLikho(id){
   }
   t.textContent = el.value ? "📅 " + dinVaar(el.value) : "";
 }
-const DIN_IDS = ["d_next","a_date","p_f_next","p_f_applied","p_f_comm","p_f_amc","v_date","c_next"];
+const DIN_IDS = ["d_next","a_date","p_f_next","p_f_applied","p_f_comm","p_f_amc","v_date","c_next","e_from","e_to"];
 function dinSet(id, v){ const el = document.getElementById(id); if(el){ el.value = v; dinLikho(id); } }
 
 async function api(path, opts = {}){
@@ -1077,6 +1102,7 @@ async function whoAmI(){
   $("t_stuck").hidden = staffMode;
   $("t_work").hidden  = false;       // अब अपना हिसाब staff भी देखे — पर सिर्फ़ अपना
   $("t_work").textContent = staffMode ? "📊 मेरा काम" : "📊 काम का हिसाब";
+  $("w_excel").hidden = !isMalik();  // पूरी सूची की फ़ाइल सिर्फ़ मालिक निकाले
   $("w_shownc").hidden= staffMode;
   $("w_cnc").hidden   = staffMode;
   $("f_assign").hidden= !isMalik();
@@ -3014,6 +3040,188 @@ async function diaryLeadBani(leadId){
   catch(e){ say("msg","Lead बन गई, पर डायरी में निशान नहीं लगा — " + diaryGalti(e)); }
 }
 ["q4","d_sab"].forEach(i => $(i).addEventListener("input", renderDiary));
+
+/* ============================================================
+   ⬇️ Excel download — चुने हुए दिनों की नई leads, calls और दिन का हिसाब
+   .xlsx यहीं फ़ोन/computer में बनती है — बाहर से कोई library नहीं आती।
+   ============================================================ */
+const CRC_T = (() => { const t = new Uint32Array(256);
+  for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c = c&1 ? 0xEDB88320^(c>>>1) : c>>>1; t[n]=c>>>0; }
+  return t; })();
+function crc32(b){ let c = 0xFFFFFFFF;
+  for(let i=0;i<b.length;i++) c = CRC_T[(c^b[i])&255]^(c>>>8);
+  return (c^0xFFFFFFFF)>>>0; }
+/* .xlsx असल में एक zip है — बिना दबाए (store) बाँधना काफ़ी है */
+function zipBanao(files){
+  const te = new TextEncoder(), parts = [], cen = []; let off = 0, cenLen = 0;
+  files.forEach(([naam, txt]) => {
+    const n = te.encode(naam), d = te.encode(txt), crc = crc32(d);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0,0x04034b50,true); h.setUint16(4,20,true); h.setUint16(6,0x0800,true);
+    h.setUint16(12,0x21,true); h.setUint32(14,crc,true);
+    h.setUint32(18,d.length,true); h.setUint32(22,d.length,true); h.setUint16(26,n.length,true);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0,0x02014b50,true); c.setUint16(4,20,true); c.setUint16(6,20,true); c.setUint16(8,0x0800,true);
+    c.setUint16(14,0x21,true); c.setUint32(16,crc,true);
+    c.setUint32(20,d.length,true); c.setUint32(24,d.length,true); c.setUint16(28,n.length,true);
+    c.setUint32(42,off,true);
+    parts.push(h.buffer, n, d); cen.push(c.buffer, n);
+    off += 30+n.length+d.length; cenLen += 46+n.length;
+  });
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true); e.setUint16(8,files.length,true); e.setUint16(10,files.length,true);
+  e.setUint32(12,cenLen,true); e.setUint32(16,off,true);
+  return new Blob([...parts, ...cen, e.buffer],
+    { type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+const xesc = s => String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g,"")
+  .replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const kolNaam = i => { let s=""; i++; while(i){ i--; s=String.fromCharCode(65+i%26)+s; i=Math.floor(i/26); } return s; };
+/* Excel की तारीख़ एक संख्या होती है — ताकि वहाँ तारीख़ से sort और filter चले */
+const xDin  = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||""));
+  return m ? { v: Date.UTC(+m[1],+m[2]-1,+m[3])/86400000+25569, s:2 } : ""; };
+const xSamay = ts => { if(!ts) return ""; const d = new Date(ts); if(isNaN(d)) return "";
+  return { v: Date.UTC(d.getFullYear(),d.getMonth(),d.getDate(),d.getHours(),d.getMinutes())/86400000+25569, s:3 }; };
+/* panna = { naam, khane:[[शीर्षक, चौड़ाई]], rows:[[...]], kul:आख़िरी पंक्ति जोड़ है? } */
+function xlsxBanao(panne){
+  const cell = (v, r, c, st) => {
+    const ref = kolNaam(c)+(r+1);
+    if(v === null || v === undefined || v === "") return "";
+    if(typeof v === "object") return `<c r="${ref}" s="${v.s}"><v>${v.v}</v></c>`;
+    if(typeof v === "number") return `<c r="${ref}" s="${st||0}"><v>${v}</v></c>`;
+    return `<c r="${ref}" s="${st||4}" t="inlineStr"><is><t xml:space="preserve">${xesc(v).slice(0,32000)}</t></is></c>`;
+  };
+  const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+  const H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  const RT = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const sheet = p => {
+    const rows = [p.khane.map(k => k[0]), ...p.rows];
+    const chhanni = p.rows.length - (p.kul ? 1 : 0);
+    return H+`<worksheet ${NS}><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`
+      + `<cols>${p.khane.map((k,i)=>`<col min="${i+1}" max="${i+1}" width="${k[1]}" customWidth="1"/>`).join("")}</cols>`
+      + `<sheetData>${rows.map((r,i)=>`<row r="${i+1}">${r.map((v,c)=>
+          cell(v,i,c, i===0 ? 1 : (p.kul && i===rows.length-1) ? 5 : 0)).join("")}</row>`).join("")}</sheetData>`
+      + (chhanni>0 ? `<autoFilter ref="A1:${kolNaam(p.khane.length-1)}${chhanni+1}"/>` : "") + `</worksheet>`;
+  };
+  return zipBanao([
+    ["[Content_Types].xml", H+`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${panne.map((p,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`],
+    ["_rels/.rels", H+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${RT}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ["xl/workbook.xml", H+`<workbook ${NS} xmlns:r="${RT}"><sheets>${panne.map((p,i)=>`<sheet name="${xesc(p.naam)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join("")}</sheets></workbook>`],
+    ["xl/_rels/workbook.xml.rels", H+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${panne.map((p,i)=>`<Relationship Id="rId${i+1}" Type="${RT}/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join("")}<Relationship Id="rId${panne.length+1}" Type="${RT}/styles" Target="styles.xml"/></Relationships>`],
+    /* 0 संख्या · 1 शीर्षक · 2 तारीख़ · 3 तारीख़+समय · 4 लिखावट · 5 जोड़ */
+    ["xl/styles.xml", H+`<styleSheet ${NS}><numFmts count="2"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/><numFmt numFmtId="165" formatCode="dd/mm/yyyy\\ hh:mm\\ AM/PM"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFDE68A"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="6">${[[0,0,0,0],[0,1,2,1],[164,0,0,0],[165,0,0,0],[49,0,0,1],[0,1,2,0]].map(x=>`<xf numFmtId="${x[0]}" fontId="${x[1]}" fillId="${x[2]}" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="top"${x[3]?' wrapText="1"':""}/></xf>`).join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
+    ...panne.map((p,i)=>[`xl/worksheets/sheet${i+1}.xml`, sheet(p)])
+  ]);
+}
+
+/* Supabase एक बार में 1000 से ज़्यादा पंक्तियाँ नहीं देता — टुकड़ों में सब मँगाइए */
+async function sabLao(path){
+  let out = [];
+  for(let i=0;i<100;i++){
+    const r = await apiRetry(`${path}&limit=1000&offset=${out.length}`) || [];
+    if(!r.length) return out;
+    out = out.concat(r);
+  }
+  throw new Error("data बहुत ज़्यादा है — कम दिन चुनिए");
+}
+const dinJodo = (s, n) => { const d = new Date(s+"T00:00:00"); d.setDate(d.getDate()+n); return d.toLocaleDateString("en-CA"); };
+const dinKa = ts => new Date(ts).toLocaleDateString("en-CA");
+
+async function excelData(se, tak){
+  const iso1 = new Date(se+"T00:00:00").toISOString(),
+        iso2 = new Date(dinJodo(tak,1)+"T00:00:00").toISOString();
+  const [leads, sabCalls] = await Promise.all([
+    sabLao(`/rest/v1/leads?select=*&created_at=gte.${iso1}&created_at=lt.${iso2}&order=created_at.desc,id`),
+    /* calls आज तक की — ताकि lead के सामने उसका ताज़ा हाल दिखे; पन्ने में चुने दिन ही जाते हैं */
+    sabLao(`/rest/v1/calls?select=*&called_at=gte.${iso1}&order=called_at.desc,id`)]);
+  const calls = sabCalls.filter(c => new Date(c.called_at) < new Date(iso2));
+
+  const kaun = new Map([...LEADS, ...leads].map(l => [l.id, l]));
+  const gum = [...new Set(calls.map(c => c.lead_id).filter(i => i && !kaun.has(i)))];
+  for(let i=0;i<gum.length;i+=100)
+    (await sabLao(`/rest/v1/leads?select=${LIST_COLS}&id=in.(${gum.slice(i,i+100).join(",")})&order=id`))
+      .forEach(l => kaun.set(l.id, l));
+
+  const uskiCalls = new Map();                 // lead → calls, सबसे नई पहले
+  sabCalls.forEach(c => { if(!uskiCalls.has(c.lead_id)) uskiCalls.set(c.lead_id, []); uskiCalls.get(c.lead_id).push(c); });
+  const ph = l => l && l.phone ? (tel10(l.phone) || String(l.phone)) : "";
+  const kisne = c => c.staff || "नाम नहीं डाला";
+
+  const p1 = { naam:"नई Leads", khane:[["Lead कब आई",20],["नाम",22],["Phone",13],["गाँव / मोहल्ला",18],["ज़िला",12],
+      ["बिल",17],["कहाँ से आई",14],["Ad / campaign",24],["kW",7],["किसके पास",16],["Stage",18],["दिलचस्पी",11],
+      ["अगली call",12],["कितनी calls हुईं",10],["आख़िरी call कब",20],["आख़िरी नतीजा",15],["किसने की",16],
+      ["आख़िरी बात",40],["Lost का कारण",22],["Lead का note",40]],
+    rows: leads.map(l => { const cs = uskiCalls.get(l.id) || [], a = cs[0] || {};
+      return [xSamay(l.created_at), l.name, ph(l), l.village, l.district, l.bill_band||l.bill_bracket||rs(l.monthly_bill),
+        SRC[l.source]||l.source, l.campaign, l.kw_required==null?"":+l.kw_required, naamSe(l.assigned_uid)||"किसी को नहीं",
+        l.not_a_customer ? "ग्राहक ही नहीं" : (S[l.stage]||l.stage), I[l.interest]||l.interest, xDin(l.next_action_on),
+        cs.length, xSamay(a.called_at), O[a.outcome]||a.outcome, cs.length?kisne(a):"", a.notes,
+        l.stage==="lost" ? [LR[l.lost_reason]||l.lost_reason, l.lost_note].filter(Boolean).join(" — ") : "",
+        [l.notes, l.notes_import].filter(Boolean).join("\n")]; }) };
+
+  const p2 = { naam:"Calls", khane:[["Call कब",20],["किसने की",16],["ग्राहक",22],["Phone",13],["गाँव / मोहल्ला",18],
+      ["नतीजा",14],["दिलचस्पी",11],["क्या बात हुई",50],["अगली call",12],["Lead अभी किस stage पर",20],["Lead कब आई",20]],
+    rows: calls.map(c => { const l = kaun.get(c.lead_id) || {};
+      return [xSamay(c.called_at), kisne(c), l.name, ph(l), l.village, O[c.outcome]||c.outcome, I[c.interest]||c.interest,
+        c.notes, xDin(c.next_call_on), S[l.stage]||l.stage, xSamay(l.created_at)]; }) };
+
+  const log = [...new Set(calls.map(kisne))].sort();
+  const p3 = { naam:"दिन का हिसाब", kul:true, khane:[["तारीख़",13],["नई leads आईं",11],["कुल calls",10],["बात हुई",10],["गरम",8],
+      ...log.flatMap(n => [[n+" — calls",16],[n+" — बात हुई",16]])], rows:[] };
+  for(let d = tak; d >= se; d = dinJodo(d,-1)){
+    const cs = calls.filter(c => dinKa(c.called_at) === d), baat = a => a.filter(c => c.outcome==="connected").length;
+    p3.rows.push([xDin(d), leads.filter(l => dinKa(l.created_at) === d).length, cs.length, baat(cs),
+      cs.filter(c => c.interest==="hot").length,
+      ...log.flatMap(n => { const m = cs.filter(c => kisne(c)===n); return [m.length, baat(m)]; })]);
+  }
+  p3.rows.push(["कुल", ...p3.khane.slice(1).map((_,i) => p3.rows.reduce((t,r) => t + r[i+1], 0))]);
+  return { panne:[p1,p2,p3], nLeads:leads.length, nCalls:calls.length };
+}
+
+let E_FILE = null;
+function excelDin(d){
+  const t = today();
+  dinSet("e_from", d==="kal" ? dinJodo(t,-1) : dinJodo(t, 1-(+d)));
+  dinSet("e_to",   d==="kal" ? dinJodo(t,-1) : t);
+  excelSaaf();
+}
+function excelSaaf(){ E_FILE = null; $("e_share").hidden = true; say("e_msg",""); }
+$("w_excel").onclick = () => { excelDin(7); $("excel").hidden = false; };
+$("e_close").onclick = () => { $("excel").hidden = true; };
+$("e_qd").querySelectorAll("button").forEach(b => b.onclick = () => excelDin(b.dataset.d));
+["e_from","e_to"].forEach(i => $(i).addEventListener("input", excelSaaf));
+$("e_go").onclick = async () => {
+  const se = $("e_from").value, tak = $("e_to").value;
+  excelSaaf();
+  if(!se || !tak) return say("e_msg","दोनों तारीख़ें चुनिए");
+  if(se > tak)    return say("e_msg","“से” वाली तारीख़ “तक” से पहले की होनी चाहिए");
+  $("e_go").disabled = true; $("e_go").textContent = "बन रही है…";
+  ["e_from","e_to"].forEach(i => $(i).disabled = true);
+  try{
+    const { panne, nLeads, nCalls } = await excelData(se, tak);
+    if(!nLeads && !nCalls) return say("e_msg", `${din(se)} से ${din(tak)} तक न कोई नई lead है, न कोई call`);
+    const naam = `SunnSquare-report-${se}-se-${tak}.xlsx`, blob = xlsxBanao(panne);
+    let share = false;
+    try{ E_FILE = new File([blob], naam, { type: blob.type });
+      share = !!(navigator.canShare && navigator.canShare({ files:[E_FILE] })); }catch(e){}
+    $("e_share").hidden = !share;
+    /* iPhone के icon वाले app में सीधा download अटक जाता है — वहाँ सिर्फ़ 📤 बटन */
+    const iosApp = share && navigator.standalone === true;
+    if(!iosApp){
+      const a = document.createElement("a"), u = URL.createObjectURL(blob);
+      a.href = u; a.download = naam; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(u), 60000);
+    }
+    say("e_msg", `✅ ${nLeads} नई leads · ${nCalls} calls — ` + (iosApp ? "फ़ाइल तैयार है, नीचे 📤 दबाइए" : "फ़ाइल Downloads में देखिए"), "ok");
+  }catch(e){ say("e_msg", networkWaali(e) ? "network नहीं मिला — download के लिए internet चाहिए" : "फ़ाइल नहीं बनी — " + e.message); }
+  finally{ $("e_go").disabled = false; $("e_go").textContent = "⬇️ Download";
+    ["e_from","e_to"].forEach(i => $(i).disabled = false); }
+};
+$("e_share").onclick = async () => {
+  if(!E_FILE) return;
+  try{ await navigator.share({ files:[E_FILE] }); }
+  catch(e){ if(e.name !== "AbortError") say("e_msg","भेजी नहीं जा सकी — " + e.message); }
+};
 
 if(!URL_||!KEY) show("setup");
 else if(!TOK){ show("login"); $("l_email").value=EMAIL; }
