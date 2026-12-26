@@ -692,6 +692,7 @@
       <button type="button" data-d="1">आज</button><button type="button" data-d="kal">कल</button>
       <button type="button" data-d="7">7 दिन</button><button type="button" data-d="10">10 दिन</button>
       <button type="button" data-d="15">15 दिन</button><button type="button" data-d="30">30 दिन</button>
+      <button type="button" data-d="sab"><b>📦 शुरू से सब</b></button>
     </div>
     <div class="grid2">
       <div><label>इस तारीख़ से</label><input id="e_from" type="date"></div>
@@ -774,7 +775,7 @@
 /* ===== नक़ल का नंबर =====
    हर बार कुछ बदले तो यह भी बदलता है। ऊपर पट्टी पर दिखता है,
    ताकि एक नज़र में पता चले कि फ़ोन में नई नक़ल चल रही है या पुरानी।   */
-const VER = "2026-12-26.2";
+const VER = "2026-12-26.3";
 
 const DEF_URL = "https://ddjwszlijepejulcjmsx.supabase.co";
 const DEF_KEY = "sb_publishable_yqLA_8lAwOltbnq0rI_nyA_dhY7N2Qz";
@@ -3127,14 +3128,15 @@ async function sabLao(path){
 const dinJodo = (s, n) => { const d = new Date(s+"T00:00:00"); d.setDate(d.getDate()+n); return d.toLocaleDateString("en-CA"); };
 const dinKa = ts => new Date(ts).toLocaleDateString("en-CA");
 
-async function excelData(se, tak){
-  const iso1 = new Date(se+"T00:00:00").toISOString(),
-        iso2 = new Date(dinJodo(tak,1)+"T00:00:00").toISOString();
+async function excelData(se, tak){          // se ख़ाली = शुरू से सब, तारीख़ की कोई छननी नहीं
+  const sab = !se;
+  const iso1 = sab ? "" : new Date(se+"T00:00:00").toISOString(),
+        iso2 = sab ? "" : new Date(dinJodo(tak,1)+"T00:00:00").toISOString();
   const [leads, sabCalls] = await Promise.all([
-    sabLao(`/rest/v1/leads?select=*&created_at=gte.${iso1}&created_at=lt.${iso2}&order=created_at.desc,id`),
+    sabLao(`/rest/v1/leads?select=*${sab ? "" : `&created_at=gte.${iso1}&created_at=lt.${iso2}`}&order=created_at.desc.nullslast,id`),
     /* calls आज तक की — ताकि lead के सामने उसका ताज़ा हाल दिखे; पन्ने में चुने दिन ही जाते हैं */
-    sabLao(`/rest/v1/calls?select=*&called_at=gte.${iso1}&order=called_at.desc,id`)]);
-  const calls = sabCalls.filter(c => new Date(c.called_at) < new Date(iso2));
+    sabLao(`/rest/v1/calls?select=*${sab ? "" : `&called_at=gte.${iso1}`}&order=called_at.desc.nullslast,id`)]);
+  const calls = sab ? sabCalls : sabCalls.filter(c => new Date(c.called_at) < new Date(iso2));
 
   const kaun = new Map([...LEADS, ...leads].map(l => [l.id, l]));
   const gum = [...new Set(calls.map(c => c.lead_id).filter(i => i && !kaun.has(i)))];
@@ -3168,39 +3170,53 @@ async function excelData(se, tak){
   const log = [...new Set(calls.map(kisne))].sort();
   const p3 = { naam:"दिन का हिसाब", kul:true, khane:[["तारीख़",13],["नई leads आईं",11],["कुल calls",10],["बात हुई",10],["गरम",8],
       ...log.flatMap(n => [[n+" — calls",16],[n+" — बात हुई",16]])], rows:[] };
-  for(let d = tak; d >= se; d = dinJodo(d,-1)){
-    const cs = calls.filter(c => dinKa(c.called_at) === d), baat = a => a.filter(c => c.outcome==="connected").length;
-    p3.rows.push([xDin(d), leads.filter(l => dinKa(l.created_at) === d).length, cs.length, baat(cs),
+  let dinSuchi = [];
+  if(sab){                                   // जिन दिनों कुछ हुआ, सिर्फ़ वही दिन
+    dinSuchi = [...new Set([...leads.map(l => l.created_at), ...calls.map(c => c.called_at)]
+      .map(t => t ? dinKa(t) : ""))].sort().reverse();
+  } else for(let d = tak; d >= se; d = dinJodo(d,-1)) dinSuchi.push(d);
+  const ginti = (list, khana) => { const m = new Map();
+    list.forEach(x => { const d = x[khana] ? dinKa(x[khana]) : ""; if(!m.has(d)) m.set(d, []); m.get(d).push(x); });
+    return m; };
+  const dinLeads = ginti(leads, "created_at"), dinCalls = ginti(calls, "called_at");
+  const baat = a => a.filter(c => c.outcome==="connected").length;
+  dinSuchi.forEach(d => {
+    const cs = dinCalls.get(d) || [];
+    p3.rows.push([d ? xDin(d) : "तारीख़ दर्ज नहीं", (dinLeads.get(d)||[]).length, cs.length, baat(cs),
       cs.filter(c => c.interest==="hot").length,
       ...log.flatMap(n => { const m = cs.filter(c => kisne(c)===n); return [m.length, baat(m)]; })]);
-  }
+  });
   p3.rows.push(["कुल", ...p3.khane.slice(1).map((_,i) => p3.rows.reduce((t,r) => t + r[i+1], 0))]);
   return { panne:[p1,p2,p3], nLeads:leads.length, nCalls:calls.length };
 }
 
-let E_FILE = null;
+let E_FILE = null, E_SAB = false;
 function excelDin(d){
   const t = today();
+  if(d === "sab"){
+    dinSet("e_from",""); dinSet("e_to",""); excelSaaf(); E_SAB = true;
+    return say("e_msg","📦 पहले दिन से आज तक की सारी leads और calls आएँगी — अब Download दबाइए","ok");
+  }
   dinSet("e_from", d==="kal" ? dinJodo(t,-1) : dinJodo(t, 1-(+d)));
   dinSet("e_to",   d==="kal" ? dinJodo(t,-1) : t);
   excelSaaf();
 }
-function excelSaaf(){ E_FILE = null; $("e_share").hidden = true; say("e_msg",""); }
+function excelSaaf(){ E_FILE = null; E_SAB = false; $("e_share").hidden = true; say("e_msg",""); }
 $("w_excel").onclick = () => { excelDin(7); $("excel").hidden = false; };
 $("e_close").onclick = () => { $("excel").hidden = true; };
 $("e_qd").querySelectorAll("button").forEach(b => b.onclick = () => excelDin(b.dataset.d));
 ["e_from","e_to"].forEach(i => $(i).addEventListener("input", excelSaaf));
 $("e_go").onclick = async () => {
-  const se = $("e_from").value, tak = $("e_to").value;
-  excelSaaf();
-  if(!se || !tak) return say("e_msg","दोनों तारीख़ें चुनिए");
-  if(se > tak)    return say("e_msg","“से” वाली तारीख़ “तक” से पहले की होनी चाहिए");
+  const se = $("e_from").value, tak = $("e_to").value, sab = E_SAB;
+  excelSaaf(); E_SAB = sab;
+  if(!sab && (!se || !tak)) return say("e_msg","दोनों तारीख़ें चुनिए");
+  if(!sab && se > tak) return say("e_msg","“से” वाली तारीख़ “तक” से पहले की होनी चाहिए");
   $("e_go").disabled = true; $("e_go").textContent = "बन रही है…";
   ["e_from","e_to"].forEach(i => $(i).disabled = true);
   try{
-    const { panne, nLeads, nCalls } = await excelData(se, tak);
-    if(!nLeads && !nCalls) return say("e_msg", `${din(se)} से ${din(tak)} तक न कोई नई lead है, न कोई call`);
-    const naam = `SunnSquare-report-${se}-se-${tak}.xlsx`, blob = xlsxBanao(panne);
+    const { panne, nLeads, nCalls } = await excelData(sab ? "" : se, tak);
+    if(!nLeads && !nCalls) return say("e_msg", sab ? "CRM में अभी न कोई lead है, न कोई call" : `${din(se)} से ${din(tak)} तक न कोई नई lead है, न कोई call`);
+    const naam = sab ? `SunnSquare-sara-data-${today()}.xlsx` : `SunnSquare-report-${se}-se-${tak}.xlsx`, blob = xlsxBanao(panne);
     let share = false;
     try{ E_FILE = new File([blob], naam, { type: blob.type });
       share = !!(navigator.canShare && navigator.canShare({ files:[E_FILE] })); }catch(e){}
