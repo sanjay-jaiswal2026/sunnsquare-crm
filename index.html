@@ -293,6 +293,7 @@
     </div>
     <div class="tabs">
       <button class="tab" id="t_leads" aria-selected="true">सारी leads</button>
+      <button class="tab" id="t_diary" aria-selected="false">📔 डायरी</button>
       <button class="tab" id="t_stuck" aria-selected="false">🔴 अटकी applications</button>
       <button class="tab" id="t_live" aria-selected="false">⚡ चालू सिस्टम</button>
       <button class="tab" id="t_work" aria-selected="false">📊 काम का हिसाब</button>
@@ -318,6 +319,7 @@
         </select>
         <select id="f_camp" hidden></select>
         <select id="f_assign" hidden></select>
+        <label class="chk"><input type="checkbox" id="f_meri"> ✋ मेरी जोड़ी हुई</label>
         <label class="chk"><input type="checkbox" id="f_naya"> 🆕 आज आईं</label>
         <label class="chk" id="w_dohri" hidden><input type="checkbox" id="f_dohri"> 🔁 दोहरी leads</label>
         <label class="chk"><input type="checkbox" id="f_today"> ☀️ आज की calls + बकाया</label>
@@ -350,6 +352,36 @@
       </div>
       <div class="hint" id="a_plan" hidden></div>
       <div id="list"></div>
+    </div>
+
+    <!-- डायरी — lead बनने से पहले की बातचीत -->
+    <div id="v_diary" hidden>
+      <div class="card" style="margin-bottom:14px">
+        <h2 id="d_title" style="margin:0 0 4px;font-size:18px">📔 डायरी में लिखिए</h2>
+        <p class="hint" style="margin:0">जो याद है वही लिखिए — कोई भी एक खाना भरा हो तो Save हो जाएगा।</p>
+        <label>क्या बात हुई</label>
+        <textarea id="d_baat" rows="3" placeholder="जैसे — परसूपुर के पास वाले गाँव में, 3 kW पूछ रहे थे"></textarea>
+        <div class="grid2">
+          <div><label>नाम</label><input id="d_naam"></div>
+          <div><label>Phone</label><input id="d_phone" inputmode="tel"></div>
+        </div>
+        <div class="grid2">
+          <div><label>गाँव / पहचान</label><input id="d_gaon" placeholder="गाँव, या पास की कोई जगह"></div>
+          <div><label>फिर कब बात करनी है</label><input id="d_next" type="date"></div>
+        </div>
+        <label class="chk" style="margin-top:12px"><input type="checkbox" id="d_visit"> 🏠 मैं वहाँ जा चुका हूँ (visit हो गई)</label>
+        <div id="d_msg"></div>
+        <div class="modal-actions">
+          <button class="btn-ghost btn" id="d_cancel" hidden>Cancel</button>
+          <button class="btn" id="d_save">Save कीजिए</button>
+        </div>
+      </div>
+      <div class="tools">
+        <input id="q4" placeholder="नाम, phone, गाँव या बात में से कोई शब्द…">
+        <label class="chk"><input type="checkbox" id="d_sab"> निपटी हुई भी दिखाइए</label>
+      </div>
+      <div class="count" id="count5"></div>
+      <div id="list5"></div>
     </div>
 
     <!-- STUCK -->
@@ -717,7 +749,7 @@
 /* ===== नक़ल का नंबर =====
    हर बार कुछ बदले तो यह भी बदलता है। ऊपर पट्टी पर दिखता है,
    ताकि एक नज़र में पता चले कि फ़ोन में नई नक़ल चल रही है या पुरानी।   */
-const VER = "2026-12-04.2";
+const VER = "2026-12-26.1";
 
 const DEF_URL = "https://ddjwszlijepejulcjmsx.supabase.co";
 const DEF_KEY = "sb_publishable_yqLA_8lAwOltbnq0rI_nyA_dhY7N2Qz";
@@ -921,7 +953,7 @@ function dinLikho(id){
   }
   t.textContent = el.value ? "📅 " + dinVaar(el.value) : "";
 }
-const DIN_IDS = ["a_date","p_f_next","p_f_applied","p_f_comm","p_f_amc","v_date","c_next"];
+const DIN_IDS = ["d_next","a_date","p_f_next","p_f_applied","p_f_comm","p_f_amc","v_date","c_next"];
 function dinSet(id, v){ const el = document.getElementById(id); if(el){ el.value = v; dinLikho(id); } }
 
 async function api(path, opts = {}){
@@ -981,7 +1013,7 @@ $("b_out").onclick = logout;
 /* tabs */
 function setTab(t){
   TAB=t;
-  ["leads","stuck","live","work"].forEach(k=>{
+  ["leads","diary","stuck","live","work"].forEach(k=>{
     $("t_"+k).setAttribute("aria-selected", t===k);
     $("v_"+k).hidden = t!==k;
   });
@@ -992,6 +1024,7 @@ function setTab(t){
   redraw();
 }
 $("t_leads").onclick = () => setTab("leads");
+$("t_diary").onclick = () => { setTab("diary"); loadDiary(); };
 $("t_stuck").onclick = () => setTab("stuck");
 $("t_live").onclick  = () => setTab("live");
 $("t_work").onclick  = () => setTab("work");
@@ -1127,6 +1160,7 @@ function render(){
   const onlyStale = $("f_stale").checked;
   const itr = $("f_int").value, noDate = $("f_nodate").checked;
   const asg = isMalik() ? $("f_assign").value : "";
+  const onlyMeri = $("f_meri").checked;       // सिर्फ़ वे leads जो मैंने ख़ुद जोड़ीं
   const td = today();
   let onlyNaya = $("f_naya").checked;
 
@@ -1200,6 +1234,7 @@ function render(){
 
   const rows = LEADS.filter(l=>{
     if(l.not_a_customer && !showNC) return false;
+    if(onlyMeri && !(l.__ruka || (l.created_by && l.created_by === ME.uid))) return false;
     if(onlyNaya && !aajAayi(l, td)) return false;
     if(onlyDohri && !dohriIds.has(l.id)) return false;
     if(onlyStale && !isStale(l, td)) return false;
@@ -1216,7 +1251,10 @@ function render(){
   });
   /* दोहरी देखनी हों तो एक ही नंबर वाली आस-पास रखिए — वरना मिलाना मुश्किल है */
   if(onlyDohri) rows.sort((a,b) => tel10(a.phone).localeCompare(tel10(b.phone)));
+  else if(onlyMeri) rows.sort((a,b) => (b.__ruka?1:0) - (a.__ruka?1:0)
+    || String(b.created_at||"").localeCompare(String(a.created_at||"")));   // सबसे नई सबसे ऊपर
   else rows.sort((a,b) => kramSe(a, b, td));
+  const seedhi = onlyDohri || onlyMeri;       // इन दोनों में हिस्से नहीं बनते
   SHOWN = rows.filter(l=>!l.__ruka).map(l=>l.id);   // रुकी हुई leads सौंपी नहीं जा सकतीं
   const hid = LEADS.filter(l=>l.not_a_customer).length;
   $("count").textContent = `${rows.length} दिख रही हैं · कुल ${LEADS.length}`
@@ -1230,10 +1268,10 @@ function render(){
   }
   const nameOf = u => (STAFF.find(s=>s.user_id===u)||{}).name || "staff";
   let pichhla = -1;
-  const ginti = {}; if(!onlyDohri) rows.forEach(l => { const g = samooh(l, td); ginti[g] = (ginti[g]||0) + 1; });
+  const ginti = {}; if(!seedhi) rows.forEach(l => { const g = samooh(l, td); ginti[g] = (ginti[g]||0) + 1; });
   $("list").innerHTML = rows.map(l=>{
     let sir = "";
-    if(!onlyDohri){
+    if(!seedhi){
       const g = samooh(l, td);
       if(g !== pichhla){ pichhla = g;
         sir = `<div class="sec">${SAMOOH[g][0]} (${ginti[g]})${SAMOOH[g][1] ? ` <small>· ${SAMOOH[g][1]}</small>` : ""}</div>`; }
@@ -1439,6 +1477,7 @@ function renderStuck(){
 /* ---------- ⚡ चालू सिस्टम ---------- */
 function redraw(){
   if(TAB==="leads") return render();
+  if(TAB==="diary") return renderDiary();
   if(TAB==="stuck") return renderStuck();
   if(TAB==="work")  return renderWork();
   return renderLive();
@@ -2268,7 +2307,7 @@ const QKEY = "ss_queue";
 let QBUSY = false;
 /* क़तार में किस तरह का काम रुका है — पट्टी पर यही नाम दिखता है */
 const QNAAM = { call:"call की जानकारी", nayi:"नई lead", panna:"पन्ने के बदलाव",
-                stage:"stage का बदलाव", visit:"site visit की नाप-जोख" };
+                diary:"डायरी की बात", stage:"stage का बदलाव", visit:"site visit की नाप-जोख" };
 
 function qLoad(){ try{ const a = JSON.parse(load(QKEY) || "[]"); return Array.isArray(a) ? a : []; }
                   catch(e){ return []; } }
@@ -2324,7 +2363,7 @@ async function qBhejo(dikhao){
   let a = qLoad();
   if(!a.length){ qBar(); return; }
   QBUSY = true;
-  let gaya = 0, ruka = 0, nayiGayi = false;
+  let gaya = 0, ruka = 0, nayiGayi = false, diaryGayi = false;
   for(const item of a){
     try{
       for(const r of item.reqs)
@@ -2332,6 +2371,7 @@ async function qBhejo(dikhao){
           headers:{ Prefer:"return=minimal" }, body: JSON.stringify(r.body) });
       item.done = true; gaya++;
       if(item.kind === "nayi") nayiGayi = true;
+      if(item.kind === "diary") diaryGayi = true;
     }catch(e){
       if(networkWaali(e)){ ruka++; break; }          // network नहीं है — बाक़ी Cancel
       item.error = e.message || "गड़बड़";             // असली गड़बड़ — निशान लगाकर आगे बढ़िए
@@ -2346,6 +2386,7 @@ async function qBhejo(dikhao){
   }
   // नई lead चढ़ गई तो असली सूची मँगा लीजिए — फ़ोन वाली नक़ली पंक्ति हट जाएगी
   if(nayiGayi) loadLeads(); else if(gaya) redraw();
+  if(diaryGayi || (nayiGayi && TAB === "diary")) loadDiary();
 }
 window.addEventListener("online", () => qBhejo(false));
 
@@ -2754,14 +2795,14 @@ async function changeStage(id,stage){
           bheja ? "ok" : "wait");
   }catch(e){ say("msg","Stage नहीं बदला — "+e.message); loadLeads(); }
 }
-["q","f_stage","f_bill","f_int","f_camp","f_nodate","f_show_nc","f_today","f_stale","f_assign"]
+["f_meri","q","f_stage","f_bill","f_int","f_camp","f_nodate","f_show_nc","f_today","f_stale","f_assign"]
   .forEach(i=>$(i).addEventListener("input",render));
 ["q2","f_pstatus","f_fin"].forEach(i=>$(i).addEventListener("input",renderStuck));
 ["q3","f_ptype","f_amc"].forEach(i=>$(i).addEventListener("input",renderLive));
 
-$("b_new").onclick = () => { $("form").hidden=false; say("f_msg","");
+$("b_new").onclick = () => { diarySeHatao(); $("form").hidden=false; say("f_msg","");
   $("f_dup").innerHTML=""; DUPOK=false; $("f_save").textContent="Save कीजिए"; $("f_name").focus(); };
-$("f_cancel").onclick = () => $("form").hidden=true;
+$("f_cancel").onclick = () => { $("form").hidden=true; diarySeHatao(); };
 /* नंबर भरते ही बता दीजिए कि वह पहले से दर्ज है या नहीं —
    Save दबाने के बाद बताने से देर हो जाती है। */
 let DUPOK = false;                       // "फिर भी जोड़िए" दबाया जा चुका?
@@ -2818,6 +2859,7 @@ $("f_save").onclick = async () => {
       headers:{Prefer:"return=representation"},body:JSON.stringify(body)});
     LEADS.unshift(Array.isArray(out)?out[0]:out);
     saaf(); cacheSave();
+    await diaryLeadBani((Array.isArray(out)?out[0]:out).id);
     redraw(); toast(`${name} जुड़ गए`, "ok");
   }catch(e){
     if(networkWaali(e)){
@@ -2825,7 +2867,7 @@ $("f_save").onclick = async () => {
       qAdd({ at: Date.now(), kind:"nayi", naam:name,
              reqs:[{ path:"/rest/v1/leads", method:"POST", body }] });
       LEADS.unshift(Object.assign({ id:"ruki-"+Date.now(), __ruka:true }, body));
-      saaf(); cacheSave(); redraw();
+      saaf(); cacheSave(); await diaryLeadBani(null); redraw();
       toast(`${name} — फ़ोन में सहेजे, network आते ही चढ़ जाएँगे`, "wait");
     } else {
       say("f_msg", /duplicate|unique/i.test(e.message)
@@ -2833,6 +2875,145 @@ $("f_save").onclick = async () => {
     }
   }finally{ $("f_save").disabled=false; $("f_save").textContent="Save कीजिए"; }
 };
+
+/* ============================================================
+   📔 डायरी — lead बनने से पहले की बातचीत (table: diary)
+   कोई खाना ज़रूरी नहीं, बस एक भरा हो। staff को सिर्फ़ अपनी लिखी दिखती है।
+   ============================================================ */
+let DIARY = [], D_GALTI = "", D_EDIT = null, D_LEAD = null;   // D_LEAD = जिससे lead बन रही है
+
+async function loadDiary(){
+  try{
+    DIARY = await apiRetry("/rest/v1/diary?select=*&order=created_at.desc&limit=1000") || [];
+    D_GALTI = "";
+  }catch(e){ D_GALTI = diaryGalti(e); }
+  if(TAB === "diary") renderDiary();
+}
+function diaryGalti(e){
+  if(networkWaali(e)) return "network नहीं मिला — पुरानी बातें network आने पर दिखेंगी";
+  if(/PGRST205|42P01|does not exist|schema cache/i.test(e.message||""))
+    return "डायरी की table अभी नहीं बनी — पहले Supabase में diary वाली SQL चलाइए";
+  return e.message || "डायरी नहीं खुली";
+}
+/* फ़ोन में रुकी हुई नई बातें — भेजी नहीं गईं, पर दिखनी चाहिए */
+const diaryRuki = () => qLoad().filter(x => x.kind === "diary" && x.reqs[0].method === "POST")
+  .map(x => Object.assign({ __ruka:true, haal:"khuli", created_by:ME.uid,
+                            created_at:new Date(x.at).toISOString() }, x.reqs[0].body));
+
+function renderDiary(){
+  const q = $("q4").value.trim().toLowerCase(), sab = $("d_sab").checked, td = today();
+  const ruki = diaryRuki(), ids = new Set(DIARY.map(d => d.id));
+  const kul = ruki.filter(d => !ids.has(d.id)).concat(DIARY);
+  /* कुछ ढूँढ रहे हों तो निपटी हुई में भी ढूँढिए — कोई बात छिपी न रह जाए */
+  const rows = kul.filter(d => {
+    if(!q) return sab || d.haal === "khuli";
+    return [d.naam,d.phone,d.gaon,d.baat].some(v => String(v||"").toLowerCase().includes(q));
+  }).sort((a,b) => String(b.created_at).localeCompare(String(a.created_at)));
+  $("count5").textContent = `${rows.length} दिख रही हैं · कुल ${kul.length}`;
+  const galti = D_GALTI ? `<div class="msg err">${esc(D_GALTI)}</div>` : "";
+  $("list5").innerHTML = galti + (rows.length ? rows.map(d => {
+    const kisne = d.created_by && d.created_by !== ME.uid ? naamSe(d.created_by) : "";
+    const chuki = d.agli_tareekh && d.agli_tareekh <= td && d.haal === "khuli";
+    return `<div class="ibc">
+      <h4>${esc(d.naam || d.gaon || "नाम याद नहीं")}</h4>
+      <div class="m">
+        ${d.phone ? `<a class="tel" href="tel:${telHref(d.phone)}">${esc(d.phone)}</a> · ` : ""}${
+          d.gaon && d.naam ? esc(d.gaon) + " · " : ""}🕐 ${esc(dinVaar(new Date(d.created_at).toLocaleDateString("en-CA")))}${
+          kisne ? ` · ✋ ${esc(kisne)}` : ""}${d.visit_hui ? " · 🏠 visit हो गई" : ""}
+        ${d.agli_tareekh ? `<br><span${chuki ? ' style="color:var(--bad);font-weight:600"' : ""}>📅 फिर बात: ${esc(dinVaar(d.agli_tareekh))}</span>` : ""}
+      </div>
+      ${d.baat ? `<div style="margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere">${esc(d.baat)}</div>` : ""}
+      ${d.__ruka ? `<div class="m" style="margin-top:8px">📴 फ़ोन में रखी है — network आते ही चढ़ जाएगी</div>`
+      : d.haal === "lead" ? `<div class="m" style="margin-top:8px">✅ इसकी lead बन चुकी है${d.lead_id && LEADS.some(l => l.id === d.lead_id)
+          ? ` — <button type="button" class="dupb d_kholo" data-id="${d.lead_id}">lead खोलिए</button>` : ""}</div>`
+      : `<div class="acts">${d.haal === "band"
+          ? `<button class="btn-ghost btn d_haal" data-id="${d.id}" data-h="khuli">↩️ वापस लाइए</button>`
+          : `<button class="btn d_lead" data-id="${d.id}">➕ Lead बनाइए</button>
+             <button class="btn-ghost btn d_edit" data-id="${d.id}">✏️ बदलिए</button>
+             <button class="btn-ghost btn d_haal" data-id="${d.id}" data-h="band">✔️ निपट गई</button>`}</div>`}
+    </div>`; }).join("")
+    : D_GALTI ? "" : `<div class="empty">${q ? "डायरी में ऐसा कुछ नहीं मिला।" : "डायरी अभी ख़ाली है — ऊपर पहली बात लिखिए।"}</div>`);
+  const har = (c,f) => $("list5").querySelectorAll(c).forEach(b => b.onclick = () => f(b.dataset));
+  har(".d_lead", x => diarySeLead(x.id));
+  har(".d_edit", x => diaryBadlo(x.id));
+  har(".d_haal", x => diaryHaal(x.id, x.h));
+  har(".d_kholo", x => openPanna(x.id));
+}
+function diaryKhali(){
+  D_EDIT = null;
+  ["d_baat","d_naam","d_phone","d_gaon"].forEach(i => $(i).value = "");
+  dinSet("d_next",""); $("d_visit").checked = false; $("d_cancel").hidden = true;
+  $("d_title").textContent = "📔 डायरी में लिखिए"; say("d_msg","");
+}
+function diaryBadlo(id){
+  const d = DIARY.find(x => x.id === id); if(!d) return;
+  D_EDIT = id;
+  $("d_baat").value = d.baat||""; $("d_naam").value = d.naam||""; $("d_phone").value = d.phone||"";
+  $("d_gaon").value = d.gaon||""; dinSet("d_next", d.agli_tareekh||""); $("d_visit").checked = !!d.visit_hui;
+  $("d_title").textContent = "✏️ डायरी की बात बदलिए"; $("d_cancel").hidden = false; say("d_msg","");
+  window.scrollTo({ top:0, behavior:"smooth" });
+}
+async function diaryPatch(id, body){
+  const d = DIARY.find(x => x.id === id);
+  const gaya = await bhejoYaRoko("diary", (d && (d.naam||d.gaon)) || "",
+    [{ path:`/rest/v1/diary?id=eq.${id}`, method:"PATCH", body }]);
+  if(d) Object.assign(d, body);
+  return gaya;
+}
+async function diaryHaal(id, haal){
+  try{
+    const gaya = await diaryPatch(id, { haal });
+    renderDiary();
+    toast(haal === "band" ? "निपटी हुई में रख दी — मिटी नहीं है" : "वापस आ गई", gaya ? "ok" : "wait");
+  }catch(e){ toast("नहीं हो सका — " + diaryGalti(e)); }
+}
+$("d_cancel").onclick = diaryKhali;
+$("d_save").onclick = async () => {
+  const v = i => $(i).value.trim() || null;
+  const body = { naam:v("d_naam"), phone:v("d_phone"), gaon:v("d_gaon"), baat:v("d_baat"),
+                 agli_tareekh:$("d_next").value || null, visit_hui:$("d_visit").checked };
+  if(!body.naam && !body.phone && !body.gaon && !body.baat)
+    return say("d_msg","कुछ तो लिखिए — नाम, phone, गाँव या बात, कोई भी एक");
+  $("d_save").disabled = true;
+  try{
+    let gaya;
+    if(D_EDIT) gaya = await diaryPatch(D_EDIT, body);
+    else {
+      body.id = crypto.randomUUID();
+      gaya = await bhejoYaRoko("diary", body.naam || body.gaon || "",
+        [{ path:"/rest/v1/diary", method:"POST", body }]);
+      if(gaya) DIARY.unshift(Object.assign({ haal:"khuli", created_by:ME.uid,
+                                             created_at:new Date().toISOString() }, body));
+    }
+    diaryKhali(); $("q4").value = ""; renderDiary();
+    toast(gaya ? "डायरी में लिख लिया" : "फ़ोन में लिख लिया — network आते ही चढ़ जाएगा", gaya ? "ok" : "wait");
+  }catch(e){ say("d_msg","Save नहीं हुआ — " + diaryGalti(e)); }
+  finally{ $("d_save").disabled = false; }
+};
+/* डायरी → असली lead: वही "नई lead" वाली खिड़की, पहले से भरी हुई */
+function diarySeLead(id){
+  const d = DIARY.find(x => x.id === id); if(!d) return;
+  $("b_new").onclick();
+  D_LEAD = id;
+  $("f_name").value = d.naam||""; $("f_phone").value = d.phone||"";
+  $("f_village").value = d.gaon||""; $("f_notes").value = d.baat||"";
+  $("f_stg").value = d.visit_hui ? "visit_done" : "contacted";
+  dupDikhao();
+}
+/* डायरी से भरी हुई खिड़की छोड़ दी — अगली नई lead में पुरानी बातें न रह जाएँ */
+function diarySeHatao(){
+  if(!D_LEAD) return;
+  D_LEAD = null;
+  ["f_name","f_phone","f_village","f_notes"].forEach(i => $(i).value = "");
+  $("f_stg").value = "new"; $("f_dup").innerHTML = "";
+}
+async function diaryLeadBani(leadId){
+  if(!D_LEAD) return;
+  const id = D_LEAD; D_LEAD = null; $("f_stg").value = "new";
+  try{ await diaryPatch(id, leadId ? { haal:"lead", lead_id:leadId } : { haal:"lead" }); }
+  catch(e){ say("msg","Lead बन गई, पर डायरी में निशान नहीं लगा — " + diaryGalti(e)); }
+}
+["q4","d_sab"].forEach(i => $(i).addEventListener("input", renderDiary));
 
 if(!URL_||!KEY) show("setup");
 else if(!TOK){ show("login"); $("l_email").value=EMAIL; }
